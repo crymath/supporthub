@@ -1,0 +1,345 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Multi-tenant organization
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships     Membership[]
+  tickets         Ticket[]
+  ticketMessages  TicketMessage[]
+  attachments     Attachment[]
+  tags            Tag[]
+  kbCategories    KBCategory[]
+  kbArticles      KBArticle[]
+  articleFeedback ArticleFeedback[]
+  auditLogs       AuditLog[]
+  outboxEmails    OutboxEmail[]
+  apiKeys         ApiKey[]
+  slaRules        SLARule[]
+  cannedResponses CannedResponse[]
+
+  @@map("organizations")
+}
+
+// User account
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships      Membership[]
+  ticketsRequested Ticket[]        @relation("TicketRequester")
+  ticketsAssigned  Ticket[]        @relation("TicketAssignee")
+  ticketMessages   TicketMessage[]
+  articleFeedback  ArticleFeedback[]
+  auditLogs        AuditLog[]
+  ticketWatchers   TicketWatcher[]
+
+  @@map("users")
+}
+
+// User membership in an organization with role
+enum Role {
+  OWNER
+  ADMIN
+  AGENT
+  REQUESTER
+}
+
+model Membership {
+  id        String   @id @default(cuid())
+  orgId     String
+  userId    String
+  role      Role
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+// Support ticket
+enum TicketStatus {
+  OPEN
+  PENDING
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Ticket {
+  id                 String         @id @default(cuid())
+  orgId              String
+  requesterId        String
+  subject            String
+  status             TicketStatus   @default(OPEN)
+  priority           TicketPriority @default(MEDIUM)
+  assigneeId         String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  firstResponseAt    DateTime?
+  firstResponseDueAt DateTime?
+  slaBreachedAt      DateTime?
+
+  org       Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  requester User            @relation("TicketRequester", fields: [requesterId], references: [id])
+  assignee  User?           @relation("TicketAssignee", fields: [assigneeId], references: [id])
+  messages  TicketMessage[]
+  tags      TicketTag[]
+  watchers  TicketWatcher[]
+  attachments Attachment[]
+
+  @@index([orgId])
+  @@index([requesterId])
+  @@index([assigneeId])
+  @@index([status])
+  @@index([priority])
+  @@map("tickets")
+}
+
+// Ticket message (reply or internal note)
+model TicketMessage {
+  id         String   @id @default(cuid())
+  orgId      String
+  ticketId   String
+  authorId   String
+  body       String
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  ticket      Ticket       @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author      User         @relation(fields: [authorId], references: [id])
+  attachments Attachment[]
+
+  @@index([orgId])
+  @@index([ticketId])
+  @@map("ticket_messages")
+}
+
+// File attachment
+model Attachment {
+  id          String   @id @default(cuid())
+  orgId       String
+  ticketId    String?
+  messageId   String?
+  filename    String
+  mimeType    String
+  sizeBytes   Int
+  storagePath String
+  createdAt   DateTime @default(now())
+
+  org     Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  ticket  Ticket?        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  message TicketMessage? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([ticketId])
+  @@map("attachments")
+}
+
+// Tags for tickets
+model Tag {
+  id        String      @id @default(cuid())
+  orgId     String
+  name      String
+  createdAt DateTime    @default(now())
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  tickets TicketTag[]
+
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("tags")
+}
+
+model TicketTag {
+  ticketId String
+  tagId    String
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([ticketId, tagId])
+  @@map("ticket_tags")
+}
+
+// Ticket watchers
+model TicketWatcher {
+  ticketId String
+  userId   String
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([ticketId, userId])
+  @@map("ticket_watchers")
+}
+
+// Knowledge base category
+model KBCategory {
+  id        String   @id @default(cuid())
+  orgId     String
+  slug      String
+  title     String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  articles KBArticle[]
+
+  @@unique([orgId, slug])
+  @@index([orgId])
+  @@map("kb_categories")
+}
+
+// Knowledge base article
+model KBArticle {
+  id           String   @id @default(cuid())
+  orgId        String
+  categoryId   String
+  slug         String
+  title        String
+  bodyMarkdown String
+  published    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  org      Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  category KBCategory        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  feedback ArticleFeedback[]
+
+  @@unique([orgId, slug])
+  @@index([orgId])
+  @@index([categoryId])
+  @@map("kb_articles")
+}
+
+// Article feedback
+model ArticleFeedback {
+  id         String   @id @default(cuid())
+  orgId      String
+  articleId  String
+  userId     String?
+  wasHelpful Boolean
+  createdAt  DateTime @default(now())
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  article KBArticle    @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  user    User?        @relation(fields: [userId], references: [id])
+
+  @@index([orgId])
+  @@index([articleId])
+  @@map("article_feedback")
+}
+
+// Audit log
+model AuditLog {
+  id         String   @id @default(cuid())
+  orgId      String?
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  beforeJson String?
+  afterJson  String?
+  createdAt  DateTime @default(now())
+
+  org   Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  actor User?         @relation(fields: [actorId], references: [id])
+
+  @@index([orgId])
+  @@index([actorId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+// Email outbox (local implementation)
+model OutboxEmail {
+  id        String   @id @default(cuid())
+  orgId     String?
+  toEmail   String
+  subject   String
+  bodyText  String
+  createdAt DateTime @default(now())
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("outbox_emails")
+}
+
+// API keys for organization
+model ApiKey {
+  id        String    @id @default(cuid())
+  orgId     String
+  name      String
+  keyPrefix String
+  keyHash   String
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([keyPrefix])
+  @@map("api_keys")
+}
+
+// SLA rules
+model SLARule {
+  id                    String         @id @default(cuid())
+  orgId                 String
+  priority              TicketPriority
+  firstResponseHours    Int
+  resolutionHours       Int?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, priority])
+  @@index([orgId])
+  @@map("sla_rules")
+}
+
+// Canned responses for agents
+model CannedResponse {
+  id        String   @id @default(cuid())
+  orgId     String
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("canned_responses")
+}
