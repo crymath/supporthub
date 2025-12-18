@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar } from '@/components/ui/avatar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Pagination } from '@/components/ui/pagination';
+import { InboxFilters } from './inbox-filters';
 import { statusColors, priorityColors, formatRelativeTime } from '@/lib/utils';
 import type { TicketStatus, TicketPriority } from '@prisma/client';
 
@@ -119,10 +120,9 @@ export default async function InboxPage({ searchParams }: Props) {
     getStats(currentOrg.id),
   ]);
 
-  // Build URL with current filters
-  function buildUrl(newParams: Record<string, string | undefined>) {
-    const allParams = { ...filters, ...newParams };
-    const searchParts = Object.entries(allParams)
+  // Build URL for pagination
+  function buildPaginationUrl() {
+    const searchParts = Object.entries(filters)
       .filter(([, v]) => v && v !== 'all')
       .map(([k, v]) => `${k}=${v}`);
     return `/app/inbox${searchParts.length > 0 ? '?' + searchParts.join('&') : ''}`;
@@ -140,58 +140,11 @@ export default async function InboxPage({ searchParams }: Props) {
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-lg border border-gray-200 p-4 mb-6">
-        <div className="flex flex-wrap gap-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Status</label>
-            <select
-              className="text-sm border border-gray-300 rounded-md px-2 py-1"
-              value={filters.status || 'all'}
-              onChange={(e) => {
-                window.location.href = buildUrl({ status: e.target.value, page: undefined });
-              }}
-            >
-              <option value="all">All</option>
-              <option value="OPEN">Open</option>
-              <option value="PENDING">Pending</option>
-              <option value="RESOLVED">Resolved</option>
-              <option value="CLOSED">Closed</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Priority</label>
-            <select
-              className="text-sm border border-gray-300 rounded-md px-2 py-1"
-              value={filters.priority || 'all'}
-              onChange={(e) => {
-                window.location.href = buildUrl({ priority: e.target.value, page: undefined });
-              }}
-            >
-              <option value="all">All</option>
-              <option value="URGENT">Urgent</option>
-              <option value="HIGH">High</option>
-              <option value="MEDIUM">Medium</option>
-              <option value="LOW">Low</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Assignee</label>
-            <select
-              className="text-sm border border-gray-300 rounded-md px-2 py-1"
-              value={filters.assignee || 'all'}
-              onChange={(e) => {
-                window.location.href = buildUrl({ assignee: e.target.value, page: undefined });
-              }}
-            >
-              <option value="all">All</option>
-              <option value="me">Assigned to me</option>
-              <option value="unassigned">Unassigned</option>
-            </select>
-          </div>
-        </div>
-      </div>
+      <InboxFilters
+        currentStatus={filters.status}
+        currentPriority={filters.priority}
+        currentAssignee={filters.assignee}
+      />
 
       {/* Ticket list */}
       {tickets.length > 0 ? (
@@ -258,7 +211,7 @@ export default async function InboxPage({ searchParams }: Props) {
               <Pagination
                 currentPage={page}
                 totalPages={totalPages}
-                baseUrl={buildUrl({})}
+                baseUrl={buildPaginationUrl()}
               />
             </div>
           )}

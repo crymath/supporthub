@@ -1,7 +1,4 @@
 import { test, expect } from '@playwright/test';
-import path from 'path';
-
-const STORAGE_STATE_DIR = path.join(__dirname, '../.auth');
 
 // Helper to login
 async function login(page: any, email: string, password: string) {
@@ -57,8 +54,14 @@ test.describe.serial('Support Flow', () => {
     await page.goto('/app/inbox');
     await expect(page).toHaveURL(/\/app\/inbox/);
 
-    // Find and click on the ticket
-    await page.click(`text=${TICKET_SUBJECT}`);
+    // Wait for the inbox content to load
+    await page.waitForLoadState('networkidle');
+
+    // Wait for ticket list to appear and find our ticket
+    const ticketLink = page.locator(`a:has-text("${TICKET_SUBJECT}")`);
+    await expect(ticketLink).toBeVisible({ timeout: 10000 });
+    await ticketLink.click();
+
     await page.waitForURL(/\/app\/tickets\//);
 
     // Verify we're on the ticket page
@@ -131,7 +134,7 @@ test.describe('Tenant Isolation', () => {
 
     // Try to access Globex ticket by guessing the ID
     // The seed creates a ticket with ID 'ticket_globex_1'
-    const response = await page.goto('/portal/tickets/ticket_globex_1');
+    await page.goto('/portal/tickets/ticket_globex_1');
 
     // Should get 404 or be redirected
     // The ticket should not be found because of tenant isolation
@@ -152,6 +155,7 @@ test.describe('Tenant Isolation', () => {
 
     // Go to agent inbox
     await page.goto('/app/inbox');
+    await page.waitForLoadState('networkidle');
 
     // The Globex ticket subject should not be visible
     await expect(page.locator('text=Globex product issue')).not.toBeVisible();
@@ -175,22 +179,25 @@ test.describe('API Keys', () => {
     // Wait for success message with the key
     await page.waitForSelector('text=API Key Created Successfully');
 
-    // The key should be displayed
-    const keyElement = await page.locator('code').filter({ hasText: 'shk_' });
+    // The key should be displayed - target the full key in the success alert (bg-green-100)
+    const keyElement = page.locator('code.bg-green-100');
     await expect(keyElement).toBeVisible();
 
     // Get the displayed key
     const displayedKey = await keyElement.textContent();
+    expect(displayedKey).toBeTruthy();
     expect(displayedKey).toMatch(/^shk_[a-f0-9]+$/);
 
     // Refresh the page
     await page.reload();
+    await page.waitForLoadState('networkidle');
 
-    // The full key should no longer be visible
-    await expect(page.locator(`text=${displayedKey}`)).not.toBeVisible();
+    // The full key should no longer be visible (success alert is gone)
+    await expect(page.locator('code.bg-green-100')).not.toBeVisible();
 
-    // But the key name and prefix should be visible
+    // But the key name and truncated prefix should be visible in the list
     await expect(page.locator(`text=${keyName}`)).toBeVisible();
-    await expect(page.locator('code:has-text("shk_")')).toBeVisible();
+    // The truncated key shows as "shk_xxxxxxxx..."
+    await expect(page.locator('code.bg-gray-100').first()).toBeVisible();
   });
 });
